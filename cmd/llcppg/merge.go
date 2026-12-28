@@ -60,6 +60,7 @@ func mergePkg(destDir, srcDir string) error {
 
 	fset := token.NewFileSet()
 	pkgs := make([]*merge.PlatformPackage, 0, len(platforms))
+	var pubFiles []string
 	for _, platform := range platforms {
 		if !platform.IsDir() {
 			continue
@@ -75,8 +76,11 @@ func mergePkg(destDir, srcDir string) error {
 			if err != nil {
 				return err
 			}
-			if strings.HasSuffix(file.Name(), ".go") {
+			switch {
+			case strings.HasSuffix(file.Name(), ".go"):
 				names = append(names, file.Name())
+			case file.Name() == "llcppg.pub":
+				pubFiles = append(pubFiles, file.Path)
 			}
 		}
 		if len(names) == 0 {
@@ -104,7 +108,32 @@ func mergePkg(destDir, srcDir string) error {
 			return err
 		}
 	}
-	return nil
+	return mergePub(destDir, pubFiles)
+}
+
+func mergePub(destDir string, pubFiles []string) error {
+	if len(pubFiles) == 0 {
+		return nil
+	}
+	// Keep both "T handle_t DarwinHandle" and "T handle_t LinuxHandle".
+	lines := make(map[string]struct{})
+	for _, path := range pubFiles {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for line := range strings.SplitSeq(string(data), "\n") {
+			if line != "" {
+				lines[line] = struct{}{}
+			}
+		}
+	}
+	var pub bytes.Buffer
+	for _, line := range slices.Sorted(maps.Keys(lines)) {
+		pub.WriteString(line)
+		pub.WriteByte('\n')
+	}
+	return os.WriteFile(filepath.Join(destDir, "llcppg.pub"), pub.Bytes(), 0644)
 }
 
 func writeMergedFile(path string, fset *token.FileSet, input *ast.File) error {
