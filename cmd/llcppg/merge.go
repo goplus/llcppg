@@ -17,6 +17,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"flag"
 	"fmt"
@@ -24,6 +25,7 @@ import (
 	"go/format"
 	"go/parser"
 	"go/token"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -60,6 +62,7 @@ func mergePkg(destDir, srcDir string) error {
 
 	fset := token.NewFileSet()
 	pkgs := make([]*merge.PlatformPackage, 0, len(platforms))
+	var pubFiles []string
 	for _, platform := range platforms {
 		if !platform.IsDir() {
 			continue
@@ -75,8 +78,11 @@ func mergePkg(destDir, srcDir string) error {
 			if err != nil {
 				return err
 			}
-			if strings.HasSuffix(file.Name(), ".go") {
+			switch {
+			case strings.HasSuffix(file.Name(), ".go"):
 				names = append(names, file.Name())
+			case file.Name() == "llcppg.pub":
+				pubFiles = append(pubFiles, file.Path)
 			}
 		}
 		if len(names) == 0 {
@@ -104,7 +110,86 @@ func mergePkg(destDir, srcDir string) error {
 			return err
 		}
 	}
-	return nil
+	return mergePub(destDir, pubFiles)
+}
+
+func readPubLine(r *bufio.Reader) (string, error) {
+	for {
+		line, err := r.ReadString('\n')
+		if err != nil && err != io.EOF {
+			return "", err
+		}
+		if line != "\n" {
+			return strings.TrimSuffix(line, "\n"), nil
+		}
+	}
+}
+
+// mergePubLines returns the next sorted record on demand, or "" at EOF.
+// For [A, C] and [B, C], emitting A advances only the left input, C advances both.
+func mergePubLines(readers []*bufio.Reader) func() (string, error) {
+	if len(readers) == 1 {
+		return func() (string, error) { return readPubLine(readers[0]) }
+	}
+	mid := len(readers) / 2
+	left := mergePubLines(readers[:mid])
+	right := mergePubLines(readers[mid:])
+	var a, b, last string
+	return func() (string, error) {
+		var err error
+		if a == last {
+			a, err = left()
+			if err != nil {
+				return "", err
+			}
+		}
+		if b == last {
+			b, err = right()
+			if err != nil {
+				return "", err
+			}
+		}
+		if a == "" || b != "" && b < a {
+			last = b
+		} else {
+			last = a
+		}
+		return last, nil
+	}
+}
+
+func mergePub(destDir string, pubFiles []string) error {
+	if len(pubFiles) == 0 {
+		return nil
+	}
+	readers := make([]*bufio.Reader, len(pubFiles))
+	for i, path := range pubFiles {
+		file, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		defer file.Close()
+		readers[i] = bufio.NewReader(file)
+	}
+
+	next := mergePubLines(readers)
+	var pub bytes.Buffer
+	var last string
+	for {
+		line, err := next()
+		if err != nil {
+			return err
+		}
+		if line == "" {
+			break
+		}
+		if line != last {
+			pub.WriteString(line)
+			pub.WriteByte('\n')
+			last = line
+		}
+	}
+	return os.WriteFile(filepath.Join(destDir, "llcppg.pub"), pub.Bytes(), 0644)
 }
 
 func writeMergedFile(path string, fset *token.FileSet, input *ast.File) error {

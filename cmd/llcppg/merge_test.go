@@ -26,7 +26,7 @@ import (
 
 func TestMergeCLI(t *testing.T) {
 	const root = "../../tool/merge/_testmerge"
-	for _, fixture := range []string{"dlfcn", "locale_single", "comment_edges", "invalid_package_names"} {
+	for _, fixture := range []string{"dlfcn", "locale_single", "comment_edges", "pub", "invalid_package_names"} {
 		t.Run(fixture, func(t *testing.T) {
 			destDir := t.TempDir()
 			inDir := filepath.Join(root, fixture, "in")
@@ -44,7 +44,7 @@ func TestMergeCLI(t *testing.T) {
 				t.Fatal(mergeErr)
 			}
 
-			goldens, err := filepath.Glob(filepath.Join(outDir, "*.merge.go"))
+			goldens, err := filepath.Glob(filepath.Join(outDir, "*"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -56,7 +56,7 @@ func TestMergeCLI(t *testing.T) {
 				t.Errorf("got %d files, want %d", len(files), len(goldens))
 			}
 			for _, golden := range goldens {
-				name := strings.TrimSuffix(filepath.Base(golden), ".merge.go") + ".go"
+				name := strings.Replace(filepath.Base(golden), ".merge.go", ".go", 1)
 				want, err := os.ReadFile(golden)
 				if err != nil {
 					t.Fatal(err)

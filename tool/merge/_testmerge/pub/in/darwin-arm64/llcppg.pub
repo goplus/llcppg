@@ -1,0 +1,6 @@
+D example.org/common
+D example.org/darwin
+D example.org/darwin
+
+T api_size_t Length
+T handle_t DarwinHandle
